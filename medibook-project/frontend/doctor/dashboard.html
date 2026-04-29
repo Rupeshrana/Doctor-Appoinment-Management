@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Doctor Dashboard — MediBook</title>
+  <link rel="stylesheet" href="../css/style.css" />
+</head>
+<body>
+
+<div class="dash-layout">
+  <aside class="sidebar">
+    <div class="logo">🏥 MediBook</div>
+    <div style="padding:.5rem;margin-bottom:1rem;">
+      <div style="font-size:.75rem;color:var(--clr-text-light)">Logged in as</div>
+      <div style="font-weight:600;font-size:.9rem;" id="sidebarUserName">Doctor</div>
+    </div>
+    <nav>
+      <ul>
+        <li><a href="dashboard.html" class="active"><span class="icon">🏠</span> Dashboard</a></li>
+        <li><a href="schedule.html"><span class="icon">📅</span> My Schedule</a></li>
+        <li><a href="#" id="logoutBtn"><span class="icon">🚪</span> Logout</a></li>
+      </ul>
+    </nav>
+    <div style="position:absolute;bottom:1rem;left:1rem;right:1rem;">
+      <button class="theme-toggle" style="width:100%;">🌙 Dark</button>
+    </div>
+  </aside>
+
+  <main class="main-content">
+    <div class="topbar">
+      <div style="display:flex;align-items:center;gap:1rem;">
+        <button class="hamburger">☰</button>
+        <h1>Doctor Dashboard</h1>
+      </div>
+    </div>
+
+    <div class="stat-grid">
+      <div class="stat-card"><div class="stat-icon blue">📋</div><div class="stat-info"><div class="label">Total Appointments</div><div class="value" id="total">—</div></div></div>
+      <div class="stat-card"><div class="stat-icon amber">⏳</div><div class="stat-info"><div class="label">Pending</div><div class="value" id="pending">—</div></div></div>
+      <div class="stat-card"><div class="stat-icon green">✅</div><div class="stat-info"><div class="label">Confirmed Today</div><div class="value" id="todayCount">—</div></div></div>
+    </div>
+
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:1.25rem;">
+        <h2 style="font-size:1rem;font-weight:600;">Appointment Requests</h2>
+        <select id="statusFilter" style="width:auto;">
+          <option value="">All</option>
+          <option value="pending">Pending</option>
+          <option value="confirmed">Confirmed</option>
+          <option value="completed">Completed</option>
+          <option value="cancelled">Cancelled</option>
+        </select>
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Patient</th><th>Date</th><th>Time</th><th>Symptoms</th><th>Status</th><th>Actions</th></tr>
+          </thead>
+          <tbody id="apptTable">
+            <tr><td colspan="6" style="text-align:center;padding:2rem;"><span class="spinner"></span></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="empty-state" id="emptyState" style="display:none;">
+        <div class="icon">📋</div><p>No appointments found</p>
+      </div>
+    </div>
+  </main>
+</div>
+
+<script src="../js/api.js"></script>
+<script>
+  requireAuth('doctor');
+
+  const loadAppts = async () => {
+    const status = document.getElementById('statusFilter').value;
+    const tbody = document.getElementById('apptTable');
+    tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;"><span class="spinner"></span></td></tr>';
+
+    try {
+      let url = '/appointments/doctor?limit=50';
+      if (status) url += `&status=${status}`;
+      const { data } = await apiFetch(url);
+      const appts = data.appointments;
+
+      document.getElementById('total').textContent = data.total;
+      document.getElementById('pending').textContent = appts.filter(a => a.status === 'pending').length;
+
+      const today = new Date().toDateString();
+      document.getElementById('todayCount').textContent = appts.filter(a =>
+        new Date(a.date).toDateString() === today && a.status === 'confirmed'
+      ).length;
+
+      if (!appts.length) {
+        tbody.innerHTML = '';
+        document.getElementById('emptyState').style.display = 'block';
+        return;
+      }
+
+      document.getElementById('emptyState').style.display = 'none';
+      tbody.innerHTML = appts.map(a => `
+        <tr>
+          <td>
+            <div style="font-weight:500;">${a.patientId?.name || '—'}</div>
+            <div style="font-size:.8rem;color:var(--clr-text-muted);">${a.patientId?.email || ''}</div>
+          </td>
+          <td>${formatDate(a.date)}</td>
+          <td>${a.timeSlot}</td>
+          <td style="max-width:180px;font-size:.8rem;">${a.symptoms || '—'}</td>
+          <td>${statusBadge(a.status)}</td>
+          <td>
+            ${a.status === 'pending' ? `
+              <div style="display:flex;gap:.4rem;">
+                <button class="btn btn-success btn-sm" onclick="updateStatus('${a._id}','confirmed')">✅ Confirm</button>
+                <button class="btn btn-danger btn-sm" onclick="updateStatus('${a._id}','cancelled')">❌ Cancel</button>
+              </div>
+            ` : a.status === 'confirmed' ? `
+              <button class="btn btn-outline btn-sm" onclick="updateStatus('${a._id}','completed')">Mark Done</button>
+            ` : '—'}
+          </td>
+        </tr>
+      `).join('');
+    } catch (err) {
+      tbody.innerHTML = `<tr><td colspan="6" style="color:var(--clr-danger);">Error: ${err.message}</td></tr>`;
+    }
+  };
+
+  const updateStatus = async (id, status) => {
+    const notes = status === 'cancelled' ? prompt('Add a cancellation note (optional):') : null;
+    try {
+      await apiFetch(`/appointments/${id}/status`, {
+        method: 'PUT',
+        body: JSON.stringify({ status, notes })
+      });
+      loadAppts();
+    } catch (err) {
+      alert('Error: ' + err.message);
+    }
+  };
+
+  document.getElementById('statusFilter').addEventListener('change', loadAppts);
+  loadAppts();
+</script>
+</body>
+</html>

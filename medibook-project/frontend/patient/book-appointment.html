@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Book Appointment — MediBook</title>
+  <link rel="stylesheet" href="../css/style.css" />
+</head>
+<body>
+
+<div class="dash-layout">
+  <aside class="sidebar">
+    <div class="logo">🏥 MediBook</div>
+    <div style="padding:.5rem;margin-bottom:1rem;">
+      <div style="font-size:.75rem;color:var(--clr-text-light)">Logged in as</div>
+      <div style="font-weight:600;font-size:.9rem;" id="sidebarUserName">Patient</div>
+    </div>
+    <nav>
+      <ul>
+        <li><a href="dashboard.html"><span class="icon">🏠</span> Dashboard</a></li>
+        <li><a href="book-appointment.html" class="active"><span class="icon">📅</span> Book Appointment</a></li>
+        <li><a href="my-appointments.html"><span class="icon">📋</span> My Appointments</a></li>
+        <li><a href="#" id="logoutBtn"><span class="icon">🚪</span> Logout</a></li>
+      </ul>
+    </nav>
+    <div style="position:absolute;bottom:1rem;left:1rem;right:1rem;">
+      <button class="theme-toggle" style="width:100%;">🌙 Dark</button>
+    </div>
+  </aside>
+
+  <main class="main-content">
+    <div class="topbar">
+      <div style="display:flex;align-items:center;gap:1rem;">
+        <button class="hamburger">☰</button>
+        <h1>Book Appointment</h1>
+      </div>
+    </div>
+
+    <!-- Search filters -->
+    <div class="card" style="margin-bottom:1.5rem;">
+      <div class="filters">
+        <input type="text" id="searchName" placeholder="Search doctor by name..." />
+        <input type="text" id="searchSpec" placeholder="Specialization..." />
+        <button class="btn btn-primary" id="searchBtn">🔍 Search</button>
+        <button class="btn btn-outline" id="resetBtn">Reset</button>
+      </div>
+    </div>
+
+    <!-- Doctor grid -->
+    <div class="doctor-grid" id="doctorGrid">
+      <div style="grid-column:1/-1;text-align:center;padding:3rem;color:var(--clr-text-muted);">
+        <span class="spinner"></span> Loading doctors...
+      </div>
+    </div>
+
+  </main>
+</div>
+
+<!-- Booking Modal -->
+<div class="modal-overlay" id="bookingModal" style="display:none;">
+  <div class="modal">
+    <h2>Book Appointment</h2>
+    <div id="selectedDoctorInfo" style="padding:.75rem;background:var(--clr-bg);border-radius:var(--radius-sm);margin-bottom:1.25rem;font-size:.875rem;"></div>
+
+    <form id="bookingForm">
+      <div class="form-group">
+        <label>Appointment Date</label>
+        <input type="date" id="apptDate" required />
+      </div>
+      <div class="form-group">
+        <label>Select Time Slot</label>
+        <div class="slot-chips" id="slotChips"></div>
+        <input type="hidden" id="selectedSlot" />
+      </div>
+      <div class="form-group">
+        <label>Describe your symptoms (optional)</label>
+        <textarea id="symptoms" placeholder="Briefly describe why you're visiting..."></textarea>
+      </div>
+      <div style="display:flex;gap:.75rem;margin-top:1.5rem;">
+        <button type="submit" class="btn btn-primary" id="confirmBookBtn">Confirm Booking</button>
+        <button type="button" class="btn btn-outline" id="closeModal">Cancel</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<script src="../js/api.js"></script>
+<script>
+  requireAuth('patient');
+
+  let selectedDoctorId = null;
+  let doctors = [];
+
+  // Pre-fill specialization from AI redirect
+  const params = new URLSearchParams(window.location.search);
+  if (params.get('spec')) {
+    document.getElementById('searchSpec').value = params.get('spec');
+  }
+
+  const loadDoctors = async () => {
+    const name = document.getElementById('searchName').value;
+    const spec = document.getElementById('searchSpec').value;
+    const grid = document.getElementById('doctorGrid');
+    grid.innerHTML = '<div style="grid-column:1/-1;text-align:center;padding:3rem;color:var(--clr-text-muted);"><span class="spinner"></span> Loading...</div>';
+
+    try {
+      let url = '/doctors?';
+      if (name) url += `name=${encodeURIComponent(name)}&`;
+      if (spec) url += `specialization=${encodeURIComponent(spec)}&`;
+
+      const { data } = await apiFetch(url);
+      doctors = data.doctors;
+
+      if (!doctors.length) {
+        grid.innerHTML = '<div class="empty-state" style="grid-column:1/-1;"><div class="icon">🔍</div><p>No doctors found. Try different filters.</p></div>';
+        return;
+      }
+
+      grid.innerHTML = doctors.map(d => `
+        <div class="doctor-card">
+          <div class="doctor-avatar">👨‍⚕️</div>
+          <h3>Dr. ${d.userId?.name || 'Unknown'}</h3>
+          <div class="spec">${d.specialization}</div>
+          <div class="meta">🎓 ${d.qualifications || 'MBBS'}</div>
+          <div class="meta">💼 ${d.experience} years experience</div>
+          <div class="meta">💰 ₹${d.consultationFee || 0} consultation fee</div>
+          ${d.bio ? `<div class="meta" style="margin-top:.5rem;">${d.bio}</div>` : ''}
+          <div style="margin-top:1rem;">
+            <strong style="font-size:.8rem;color:var(--clr-text-muted);">Available:</strong>
+            <div style="display:flex;flex-wrap:wrap;gap:.35rem;margin-top:.35rem;">
+              ${(d.availableSlots || []).map(s => `<span class="badge" style="background:var(--clr-primary-light);color:var(--clr-primary);">${s.day}</span>`).join('')}
+            </div>
+          </div>
+          <button class="btn btn-primary btn-block" style="margin-top:1rem;" onclick="openBooking('${d._id}')">
+            Book Appointment
+          </button>
+        </div>
+      `).join('');
+    } catch (err) {
+      grid.innerHTML = `<div style="grid-column:1/-1;color:var(--clr-danger);">Error loading doctors: ${err.message}</div>`;
+    }
+  };
+
+  const openBooking = (doctorId) => {
+    selectedDoctorId = doctorId;
+    const doctor = doctors.find(d => d._id === doctorId);
+    document.getElementById('selectedDoctorInfo').innerHTML = `
+      <strong>Dr. ${doctor.userId?.name}</strong> · ${doctor.specialization}<br>
+      <span style="color:var(--clr-text-muted);">₹${doctor.consultationFee} · ${doctor.experience} yrs exp</span>
+    `;
+
+    // Set min date to today
+    const today = new Date().toISOString().split('T')[0];
+    document.getElementById('apptDate').min = today;
+    document.getElementById('apptDate').value = '';
+    document.getElementById('slotChips').innerHTML = '';
+    document.getElementById('selectedSlot').value = '';
+    document.getElementById('symptoms').value = '';
+
+    document.getElementById('bookingModal').style.display = 'flex';
+  };
+
+  // Generate 30-min slots within available hours
+  document.getElementById('apptDate').addEventListener('change', () => {
+    const dateStr = document.getElementById('apptDate').value;
+    const doctor = doctors.find(d => d._id === selectedDoctorId);
+    const dayName = new Date(dateStr + 'T00:00').toLocaleDateString('en-US', { weekday: 'long' });
+    const slot = (doctor.availableSlots || []).find(s => s.day === dayName);
+
+    const chipsEl = document.getElementById('slotChips');
+    chipsEl.innerHTML = '';
+    document.getElementById('selectedSlot').value = '';
+
+    if (!slot) {
+      chipsEl.innerHTML = `<p style="font-size:.8rem;color:var(--clr-danger);">Doctor is not available on ${dayName}.</p>`;
+      return;
+    }
+
+    // Generate 30-min slots
+    const [startH, startM] = slot.startTime.split(':').map(Number);
+    const [endH, endM] = slot.endTime.split(':').map(Number);
+    let cur = startH * 60 + startM;
+    const end = endH * 60 + endM;
+
+    while (cur + 30 <= end) {
+      const hh = String(Math.floor(cur / 60)).padStart(2, '0');
+      const mm = String(cur % 60).padStart(2, '0');
+      const nh = String(Math.floor((cur + 30) / 60)).padStart(2, '0');
+      const nm = String((cur + 30) % 60).padStart(2, '0');
+      const label = `${hh}:${mm} - ${nh}:${nm}`;
+
+      const chip = document.createElement('div');
+      chip.className = 'slot-chip';
+      chip.textContent = label;
+      chip.addEventListener('click', () => {
+        document.querySelectorAll('.slot-chip').forEach(c => c.classList.remove('selected'));
+        chip.classList.add('selected');
+        document.getElementById('selectedSlot').value = label;
+      });
+
+      chipsEl.appendChild(chip);
+      cur += 30;
+    }
+  });
+
+  document.getElementById('bookingForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const btn = document.getElementById('confirmBookBtn');
+    const date = document.getElementById('apptDate').value;
+    const timeSlot = document.getElementById('selectedSlot').value;
+    const symptoms = document.getElementById('symptoms').value;
+
+    if (!date) return alert('Please select a date');
+    if (!timeSlot) return alert('Please select a time slot');
+
+    btn.innerHTML = '<span class="spinner"></span> Booking...';
+    btn.disabled = true;
+
+    try {
+      await apiFetch('/appointments', {
+        method: 'POST',
+        body: JSON.stringify({ doctorId: selectedDoctorId, date, timeSlot, symptoms })
+      });
+
+      document.getElementById('bookingModal').style.display = 'none';
+      alert('✅ Appointment booked! Check your email for confirmation.');
+      window.location.href = 'my-appointments.html';
+    } catch (err) {
+      alert('Booking failed: ' + err.message);
+      btn.innerHTML = 'Confirm Booking';
+      btn.disabled = false;
+    }
+  });
+
+  document.getElementById('closeModal').addEventListener('click', () => {
+    document.getElementById('bookingModal').style.display = 'none';
+  });
+
+  document.getElementById('searchBtn').addEventListener('click', loadDoctors);
+  document.getElementById('resetBtn').addEventListener('click', () => {
+    document.getElementById('searchName').value = '';
+    document.getElementById('searchSpec').value = '';
+    loadDoctors();
+  });
+
+  // Initial load
+  loadDoctors();
+</script>
+</body>
+</html>

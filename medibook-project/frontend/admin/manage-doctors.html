@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Manage Doctors — MediBook</title>
+  <link rel="stylesheet" href="../css/style.css" />
+</head>
+<body>
+
+<div class="dash-layout">
+  <aside class="sidebar">
+    <div class="logo">🏥 MediBook</div>
+    <div style="padding:.5rem;margin-bottom:1rem;">
+      <div style="font-size:.75rem;color:var(--clr-text-light)">Logged in as</div>
+      <div style="font-weight:600;font-size:.9rem;" id="sidebarUserName">Admin</div>
+    </div>
+    <nav>
+      <ul>
+        <li><a href="dashboard.html"><span class="icon">🏠</span> Dashboard</a></li>
+        <li><a href="manage-doctors.html" class="active"><span class="icon">👨‍⚕️</span> Manage Doctors</a></li>
+        <li><a href="#" id="logoutBtn"><span class="icon">🚪</span> Logout</a></li>
+      </ul>
+    </nav>
+    <div style="position:absolute;bottom:1rem;left:1rem;right:1rem;">
+      <button class="theme-toggle" style="width:100%;">🌙 Dark</button>
+    </div>
+  </aside>
+
+  <main class="main-content">
+    <div class="topbar">
+      <div style="display:flex;align-items:center;gap:1rem;">
+        <button class="hamburger">☰</button>
+        <h1>Manage Doctors</h1>
+      </div>
+      <button class="btn btn-primary" id="addDoctorBtn">+ Add Doctor</button>
+    </div>
+
+    <div class="card">
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Name</th><th>Email</th><th>Specialization</th><th>Experience</th><th>Fee</th><th>Actions</th></tr>
+          </thead>
+          <tbody id="doctorTable">
+            <tr><td colspan="6" style="text-align:center;padding:2rem;"><span class="spinner"></span></td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </main>
+</div>
+
+<!-- Add/Edit Doctor Modal -->
+<div class="modal-overlay" id="doctorModal" style="display:none;">
+  <div class="modal" style="max-width:560px;">
+    <h2 id="modalTitle">Add New Doctor</h2>
+    <form id="doctorForm" style="display:grid;grid-template-columns:1fr 1fr;gap:.75rem;">
+      <div class="form-group" style="grid-column:1/-1;margin:0;">
+        <label>Full name</label>
+        <input type="text" id="dName" placeholder="Dr. Jane Smith" required />
+      </div>
+      <div class="form-group" style="margin:0;">
+        <label>Email</label>
+        <input type="email" id="dEmail" placeholder="doctor@clinic.com" required />
+      </div>
+      <div class="form-group" style="margin:0;">
+        <label>Password (default: doctor123)</label>
+        <input type="password" id="dPass" placeholder="Leave blank for default" />
+      </div>
+      <div class="form-group" style="margin:0;">
+        <label>Specialization</label>
+        <input type="text" id="dSpec" placeholder="Cardiologist" required />
+      </div>
+      <div class="form-group" style="margin:0;">
+        <label>Qualifications</label>
+        <input type="text" id="dQual" placeholder="MBBS, MD" />
+      </div>
+      <div class="form-group" style="margin:0;">
+        <label>Experience (years)</label>
+        <input type="number" id="dExp" placeholder="5" min="0" />
+      </div>
+      <div class="form-group" style="margin:0;">
+        <label>Consultation fee (₹)</label>
+        <input type="number" id="dFee" placeholder="500" min="0" />
+      </div>
+      <div class="form-group" style="grid-column:1/-1;margin:0;">
+        <label>Bio</label>
+        <textarea id="dBio" placeholder="Brief doctor bio..."></textarea>
+      </div>
+      <div style="grid-column:1/-1;display:flex;gap:.75rem;margin-top:.5rem;">
+        <button type="submit" class="btn btn-primary" id="saveDocBtn">Save Doctor</button>
+        <button type="button" class="btn btn-outline" id="closeDocModal">Cancel</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<script src="../js/api.js"></script>
+<script>
+  requireAuth('admin');
+
+  let editingId = null;
+  let doctors = [];
+
+  const loadDoctors = async () => {
+    const tbody = document.getElementById('doctorTable');
+    tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;"><span class="spinner"></span></td></tr>';
+
+    try {
+      const { data } = await apiFetch('/doctors?limit=100');
+      doctors = data.doctors;
+
+      if (!doctors.length) {
+        tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;color:var(--clr-text-muted);padding:2rem;">No doctors yet</td></tr>';
+        return;
+      }
+
+      tbody.innerHTML = doctors.map(d => `
+        <tr>
+          <td><strong>Dr. ${d.userId?.name || '—'}</strong></td>
+          <td style="font-size:.85rem;">${d.userId?.email || '—'}</td>
+          <td>${d.specialization}</td>
+          <td>${d.experience} yrs</td>
+          <td>₹${d.consultationFee}</td>
+          <td>
+            <div style="display:flex;gap:.4rem;">
+              <button class="btn btn-outline btn-sm" onclick="editDoctor('${d._id}')">Edit</button>
+              <button class="btn btn-danger btn-sm" onclick="deleteDoctor('${d._id}','${d.userId?.name}')">Delete</button>
+            </div>
+          </td>
+        </tr>
+      `).join('');
+    } catch (err) {
+      tbody.innerHTML = `<tr><td colspan="6" style="color:var(--clr-danger);">Error: ${err.message}</td></tr>`;
+    }
+  };
+
+  const openModal = (id = null) => {
+    editingId = id;
+    document.getElementById('modalTitle').textContent = id ? 'Edit Doctor' : 'Add New Doctor';
+    document.getElementById('doctorModal').style.display = 'flex';
+
+    if (id) {
+      const d = doctors.find(x => x._id === id);
+      document.getElementById('dName').value = d.userId?.name || '';
+      document.getElementById('dEmail').value = d.userId?.email || '';
+      document.getElementById('dSpec').value = d.specialization || '';
+      document.getElementById('dQual').value = d.qualifications || '';
+      document.getElementById('dExp').value = d.experience || '';
+      document.getElementById('dFee').value = d.consultationFee || '';
+      document.getElementById('dBio').value = d.bio || '';
+      document.getElementById('dEmail').disabled = true;
+    } else {
+      document.getElementById('doctorForm').reset();
+      document.getElementById('dEmail').disabled = false;
+    }
+  };
+
+  const editDoctor = (id) => openModal(id);
+
+  const deleteDoctor = async (id, name) => {
+    if (!confirm(`Remove Dr. ${name}? This cannot be undone.`)) return;
+    try {
+      await apiFetch(`/doctors/${id}`, { method: 'DELETE' });
+      loadDoctors();
+    } catch (err) {
+      alert('Error: ' + err.message);
+    }
+  };
+
+  document.getElementById('addDoctorBtn').addEventListener('click', () => openModal());
+  document.getElementById('closeDocModal').addEventListener('click', () => {
+    document.getElementById('doctorModal').style.display = 'none';
+  });
+
+  document.getElementById('doctorForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const btn = document.getElementById('saveDocBtn');
+    btn.innerHTML = '<span class="spinner"></span> Saving...';
+    btn.disabled = true;
+
+    const body = {
+      name: document.getElementById('dName').value,
+      email: document.getElementById('dEmail').value,
+      password: document.getElementById('dPass').value || 'doctor123',
+      specialization: document.getElementById('dSpec').value,
+      qualifications: document.getElementById('dQual').value,
+      experience: Number(document.getElementById('dExp').value),
+      consultationFee: Number(document.getElementById('dFee').value),
+      bio: document.getElementById('dBio').value
+    };
+
+    try {
+      if (editingId) {
+        await apiFetch(`/doctors/${editingId}`, { method: 'PUT', body: JSON.stringify(body) });
+      } else {
+        await apiFetch('/doctors', { method: 'POST', body: JSON.stringify(body) });
+      }
+      document.getElementById('doctorModal').style.display = 'none';
+      loadDoctors();
+    } catch (err) {
+      alert('Error: ' + err.message);
+    } finally {
+      btn.innerHTML = 'Save Doctor';
+      btn.disabled = false;
+    }
+  });
+
+  loadDoctors();
+</script>
+</body>
+</html>

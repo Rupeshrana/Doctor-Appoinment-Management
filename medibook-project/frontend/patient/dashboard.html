@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Patient Dashboard — MediBook</title>
+  <link rel="stylesheet" href="../css/style.css" />
+</head>
+<body>
+
+<div class="dash-layout">
+
+  <!-- Sidebar -->
+  <aside class="sidebar">
+    <div class="logo">🏥 MediBook</div>
+    <div style="padding:.5rem;margin-bottom:1rem;">
+      <div style="font-size:.75rem;color:var(--clr-text-light)">Logged in as</div>
+      <div style="font-weight:600;font-size:.9rem;" id="sidebarUserName">Patient</div>
+    </div>
+    <nav>
+      <ul>
+        <li><a href="dashboard.html" class="active"><span class="icon">🏠</span> Dashboard</a></li>
+        <li><a href="book-appointment.html"><span class="icon">📅</span> Book Appointment</a></li>
+        <li><a href="my-appointments.html"><span class="icon">📋</span> My Appointments</a></li>
+        <li><a href="#" id="logoutBtn"><span class="icon">🚪</span> Logout</a></li>
+      </ul>
+    </nav>
+    <div style="position:absolute;bottom:1rem;left:1rem;right:1rem;">
+      <button class="theme-toggle" style="width:100%;">🌙 Dark</button>
+    </div>
+  </aside>
+
+  <!-- Main -->
+  <main class="main-content">
+    <div class="topbar">
+      <div style="display:flex;align-items:center;gap:1rem;">
+        <button class="hamburger">☰</button>
+        <h1>Welcome back, <span id="userName">Patient</span> 👋</h1>
+      </div>
+      <div class="topbar-right">
+        <a href="book-appointment.html" class="btn btn-primary btn-sm">+ Book Appointment</a>
+      </div>
+    </div>
+
+    <!-- Stats -->
+    <div class="stat-grid" id="statsGrid">
+      <div class="stat-card">
+        <div class="stat-icon blue">📅</div>
+        <div class="stat-info"><div class="label">Total Appointments</div><div class="value" id="totalAppts">—</div></div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon amber">⏳</div>
+        <div class="stat-info"><div class="label">Pending</div><div class="value" id="pendingAppts">—</div></div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon green">✅</div>
+        <div class="stat-info"><div class="label">Confirmed</div><div class="value" id="confirmedAppts">—</div></div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon red">❌</div>
+        <div class="stat-info"><div class="label">Cancelled</div><div class="value" id="cancelledAppts">—</div></div>
+      </div>
+    </div>
+
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:1.5rem;">
+
+      <!-- Recent Appointments -->
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:1.25rem;">
+          <h2 style="font-size:1rem;font-weight:600;">Recent Appointments</h2>
+          <a href="my-appointments.html" style="font-size:.85rem;">View all →</a>
+        </div>
+        <div id="recentAppts">
+          <div style="text-align:center;padding:2rem;color:var(--clr-text-muted);">
+            <span class="spinner"></span>
+          </div>
+        </div>
+      </div>
+
+      <!-- AI Symptom Checker -->
+      <div>
+        <div class="card" style="margin-bottom:0;">
+          <h2 style="font-size:1rem;font-weight:600;margin-bottom:.25rem;">🤖 AI Symptom Checker</h2>
+          <p style="font-size:.8rem;color:var(--clr-text-muted);margin-bottom:1rem;">Describe your symptoms and get a specialist recommendation.</p>
+
+          <div class="chat-box">
+            <div class="chat-messages" id="chatMessages">
+              <div class="chat-bubble ai">Hi! I'm your AI medical assistant. Tell me your symptoms and I'll suggest which specialist you should consult. 🩺</div>
+            </div>
+            <div class="chat-input-row">
+              <input type="text" id="symptomInput" placeholder="Describe your symptoms..." />
+              <button class="btn btn-primary" id="sendSymptoms">Send</button>
+            </div>
+          </div>
+
+          <div id="aiResult" style="display:none;margin-top:1rem;padding:1rem;background:var(--clr-bg);border-radius:var(--radius-md);border:1px solid var(--clr-border);">
+            <div style="font-size:.85rem;color:var(--clr-text-muted);margin-bottom:.5rem;">Recommended specialist:</div>
+            <div style="font-weight:600;font-size:1rem;color:var(--clr-primary);" id="aiSpec"></div>
+            <a href="book-appointment.html" id="findDoctorBtn" class="btn btn-primary btn-sm" style="margin-top:.75rem;">Find doctors →</a>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </main>
+</div>
+
+<script src="../js/api.js"></script>
+<script>
+  const user = requireAuth('patient');
+  if (user) {
+    document.getElementById('userName').textContent = user.name.split(' ')[0];
+
+    // Load appointments
+    (async () => {
+      try {
+        const { data } = await apiFetch('/appointments/my?limit=100');
+        const appts = data.appointments;
+
+        document.getElementById('totalAppts').textContent = data.total;
+        document.getElementById('pendingAppts').textContent = appts.filter(a => a.status === 'pending').length;
+        document.getElementById('confirmedAppts').textContent = appts.filter(a => a.status === 'confirmed').length;
+        document.getElementById('cancelledAppts').textContent = appts.filter(a => a.status === 'cancelled').length;
+
+        const recent = appts.slice(0, 5);
+        const container = document.getElementById('recentAppts');
+
+        if (!recent.length) {
+          container.innerHTML = `<div class="empty-state"><div class="icon">📅</div><p>No appointments yet</p><a href="book-appointment.html" class="btn btn-primary btn-sm">Book your first</a></div>`;
+          return;
+        }
+
+        container.innerHTML = recent.map(a => `
+          <div style="display:flex;justify-content:space-between;align-items:center;padding:.65rem 0;border-bottom:1px solid var(--clr-border);">
+            <div>
+              <div style="font-weight:500;font-size:.875rem;">Dr. ${a.doctorId?.userId?.name || '—'}</div>
+              <div style="font-size:.8rem;color:var(--clr-text-muted);">${a.doctorId?.specialization || ''} · ${formatDate(a.date)} · ${a.timeSlot}</div>
+            </div>
+            ${statusBadge(a.status)}
+          </div>
+        `).join('');
+      } catch (err) {
+        document.getElementById('recentAppts').innerHTML = `<p style="color:var(--clr-danger);">Failed to load appointments</p>`;
+      }
+    })();
+
+    // AI Chat
+    const chatMessages = document.getElementById('chatMessages');
+    const symptomInput = document.getElementById('symptomInput');
+    const sendBtn = document.getElementById('sendSymptoms');
+
+    const addBubble = (text, type) => {
+      const div = document.createElement('div');
+      div.className = `chat-bubble ${type}`;
+      div.textContent = text;
+      chatMessages.appendChild(div);
+      chatMessages.scrollTop = chatMessages.scrollHeight;
+    };
+
+    const sendSymptoms = async () => {
+      const symptoms = symptomInput.value.trim();
+      if (!symptoms) return;
+
+      addBubble(symptoms, 'user');
+      symptomInput.value = '';
+      sendBtn.disabled = true;
+
+      const loading = document.createElement('div');
+      loading.className = 'chat-bubble ai';
+      loading.innerHTML = '<span class="spinner"></span> Analyzing your symptoms...';
+      chatMessages.appendChild(loading);
+      chatMessages.scrollTop = chatMessages.scrollHeight;
+
+      try {
+        const { data } = await apiFetch('/ai/symptom-check', {
+          method: 'POST',
+          body: JSON.stringify({ symptoms })
+        });
+
+        loading.remove();
+
+        const urgencyClass = `urgency-${data.urgency || 'routine'}`;
+        const aiText = `I recommend you see a ${data.suggestedSpecialization}. ${data.advice || ''} ⚠️ ${data.disclaimer}`;
+        addBubble(aiText, 'ai');
+
+        // Show result card
+        document.getElementById('aiSpec').textContent = data.suggestedSpecialization;
+        document.getElementById('findDoctorBtn').href = `book-appointment.html?spec=${encodeURIComponent(data.suggestedSpecialization)}`;
+        document.getElementById('aiResult').style.display = 'block';
+      } catch (err) {
+        loading.textContent = `Sorry, AI is temporarily unavailable. ${err.message}`;
+      } finally {
+        sendBtn.disabled = false;
+      }
+    };
+
+    sendBtn.addEventListener('click', sendSymptoms);
+    symptomInput.addEventListener('keypress', (e) => e.key === 'Enter' && sendSymptoms());
+  }
+</script>
+</body>
+</html>

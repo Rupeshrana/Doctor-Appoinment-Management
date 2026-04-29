@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>My Schedule — MediBook</title>
+  <link rel="stylesheet" href="../css/style.css" />
+</head>
+<body>
+
+<div class="dash-layout">
+  <aside class="sidebar">
+    <div class="logo">🏥 MediBook</div>
+    <div style="padding:.5rem;margin-bottom:1rem;">
+      <div style="font-size:.75rem;color:var(--clr-text-light)">Logged in as</div>
+      <div style="font-weight:600;font-size:.9rem;" id="sidebarUserName">Doctor</div>
+    </div>
+    <nav>
+      <ul>
+        <li><a href="dashboard.html"><span class="icon">🏠</span> Dashboard</a></li>
+        <li><a href="schedule.html" class="active"><span class="icon">📅</span> My Schedule</a></li>
+        <li><a href="#" id="logoutBtn"><span class="icon">🚪</span> Logout</a></li>
+      </ul>
+    </nav>
+    <div style="position:absolute;bottom:1rem;left:1rem;right:1rem;">
+      <button class="theme-toggle" style="width:100%;">🌙 Dark</button>
+    </div>
+  </aside>
+
+  <main class="main-content">
+    <div class="topbar">
+      <div style="display:flex;align-items:center;gap:1rem;">
+        <button class="hamburger">☰</button>
+        <h1>Manage Schedule</h1>
+      </div>
+    </div>
+
+    <div class="card" style="max-width:680px;">
+      <h2 style="font-size:1rem;font-weight:600;margin-bottom:1.25rem;">Set Available Time Slots</h2>
+      <p style="font-size:.875rem;color:var(--clr-text-muted);margin-bottom:1.5rem;">Configure the days and hours you are available for appointments.</p>
+
+      <div id="slotEditor">
+        <div style="text-align:center;padding:2rem;"><span class="spinner"></span></div>
+      </div>
+
+      <div style="margin-top:1.5rem;">
+        <button class="btn btn-primary" id="addSlotBtn">+ Add Day</button>
+      </div>
+
+      <div style="margin-top:1.5rem;padding-top:1.5rem;border-top:1px solid var(--clr-border);">
+        <button class="btn btn-success" id="saveSlots">Save Schedule</button>
+      </div>
+    </div>
+  </main>
+</div>
+
+<script src="../js/api.js"></script>
+<script>
+  requireAuth('doctor');
+
+  const DAYS = ['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'];
+  let slots = [];
+
+  const renderSlots = () => {
+    const editor = document.getElementById('slotEditor');
+    if (!slots.length) {
+      editor.innerHTML = `<p style="color:var(--clr-text-muted);font-size:.875rem;">No slots configured. Click "+ Add Day" to start.</p>`;
+      return;
+    }
+
+    editor.innerHTML = slots.map((s, i) => `
+      <div style="display:flex;align-items:center;gap:1rem;padding:.75rem;background:var(--clr-bg);border-radius:var(--radius-sm);margin-bottom:.5rem;flex-wrap:wrap;">
+        <select class="slot-day" data-i="${i}" style="width:auto;flex:1;min-width:130px;">
+          ${DAYS.map(d => `<option value="${d}" ${s.day === d ? 'selected' : ''}>${d}</option>`).join('')}
+        </select>
+        <div style="display:flex;align-items:center;gap:.5rem;flex:2;">
+          <input type="time" class="slot-start" data-i="${i}" value="${s.startTime}" style="width:auto;flex:1;" />
+          <span style="color:var(--clr-text-muted);">to</span>
+          <input type="time" class="slot-end" data-i="${i}" value="${s.endTime}" style="width:auto;flex:1;" />
+        </div>
+        <button onclick="removeSlot(${i})" class="btn btn-danger btn-sm">✕</button>
+      </div>
+    `).join('');
+
+    // Attach listeners
+    document.querySelectorAll('.slot-day').forEach(el => {
+      el.addEventListener('change', (e) => { slots[e.target.dataset.i].day = e.target.value; });
+    });
+    document.querySelectorAll('.slot-start').forEach(el => {
+      el.addEventListener('change', (e) => { slots[e.target.dataset.i].startTime = e.target.value; });
+    });
+    document.querySelectorAll('.slot-end').forEach(el => {
+      el.addEventListener('change', (e) => { slots[e.target.dataset.i].endTime = e.target.value; });
+    });
+  };
+
+  const removeSlot = (i) => {
+    slots.splice(i, 1);
+    renderSlots();
+  };
+
+  document.getElementById('addSlotBtn').addEventListener('click', () => {
+    slots.push({ day: 'Monday', startTime: '09:00', endTime: '17:00' });
+    renderSlots();
+  });
+
+  document.getElementById('saveSlots').addEventListener('click', async () => {
+    const btn = document.getElementById('saveSlots');
+    btn.innerHTML = '<span class="spinner"></span> Saving...';
+    btn.disabled = true;
+
+    try {
+      await apiFetch('/doctors/slots/update', {
+        method: 'PUT',
+        body: JSON.stringify({ availableSlots: slots })
+      });
+      showAlert(document.querySelector('.main-content'), 'Schedule saved successfully!', 'success');
+    } catch (err) {
+      showAlert(document.querySelector('.main-content'), err.message);
+    } finally {
+      btn.innerHTML = 'Save Schedule';
+      btn.disabled = false;
+    }
+  });
+
+  // Load existing slots
+  (async () => {
+    try {
+      const { data: me } = await apiFetch('/auth/me');
+      // Get doctor profile via public API
+      const { data } = await apiFetch('/doctors');
+      const doctor = data.doctors.find(d => d.userId?._id === me.id || d.userId?.email === me.email);
+      if (doctor) {
+        slots = doctor.availableSlots || [];
+      }
+    } catch (e) {
+      console.warn('Could not load existing slots', e);
+    }
+    renderSlots();
+  })();
+</script>
+</body>
+</html>

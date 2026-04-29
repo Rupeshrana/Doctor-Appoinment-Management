@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>My Appointments — MediBook</title>
+  <link rel="stylesheet" href="../css/style.css" />
+</head>
+<body>
+
+<div class="dash-layout">
+  <aside class="sidebar">
+    <div class="logo">🏥 MediBook</div>
+    <div style="padding:.5rem;margin-bottom:1rem;">
+      <div style="font-size:.75rem;color:var(--clr-text-light)">Logged in as</div>
+      <div style="font-weight:600;font-size:.9rem;" id="sidebarUserName">Patient</div>
+    </div>
+    <nav>
+      <ul>
+        <li><a href="dashboard.html"><span class="icon">🏠</span> Dashboard</a></li>
+        <li><a href="book-appointment.html"><span class="icon">📅</span> Book Appointment</a></li>
+        <li><a href="my-appointments.html" class="active"><span class="icon">📋</span> My Appointments</a></li>
+        <li><a href="#" id="logoutBtn"><span class="icon">🚪</span> Logout</a></li>
+      </ul>
+    </nav>
+    <div style="position:absolute;bottom:1rem;left:1rem;right:1rem;">
+      <button class="theme-toggle" style="width:100%;">🌙 Dark</button>
+    </div>
+  </aside>
+
+  <main class="main-content">
+    <div class="topbar">
+      <div style="display:flex;align-items:center;gap:1rem;">
+        <button class="hamburger">☰</button>
+        <h1>My Appointments</h1>
+      </div>
+      <div class="topbar-right">
+        <select id="statusFilter" style="width:auto;">
+          <option value="">All statuses</option>
+          <option value="pending">Pending</option>
+          <option value="confirmed">Confirmed</option>
+          <option value="cancelled">Cancelled</option>
+          <option value="completed">Completed</option>
+        </select>
+        <a href="book-appointment.html" class="btn btn-primary btn-sm">+ New</a>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Doctor</th>
+              <th>Specialization</th>
+              <th>Date</th>
+              <th>Time</th>
+              <th>Status</th>
+              <th>Symptoms</th>
+              <th>Action</th>
+            </tr>
+          </thead>
+          <tbody id="appointmentsTable">
+            <tr><td colspan="7" style="text-align:center;padding:2rem;"><span class="spinner"></span></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div id="emptyState" class="empty-state" style="display:none;">
+        <div class="icon">📅</div>
+        <p>No appointments found</p>
+        <a href="book-appointment.html" class="btn btn-primary btn-sm">Book your first appointment</a>
+      </div>
+    </div>
+  </main>
+</div>
+
+<script src="../js/api.js"></script>
+<script>
+  requireAuth('patient');
+
+  const loadAppointments = async () => {
+    const status = document.getElementById('statusFilter').value;
+    const tbody = document.getElementById('appointmentsTable');
+    tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;padding:2rem;"><span class="spinner"></span></td></tr>';
+
+    try {
+      let url = '/appointments/my?limit=50';
+      if (status) url += `&status=${status}`;
+      const { data } = await apiFetch(url);
+      const appts = data.appointments;
+
+      if (!appts.length) {
+        tbody.innerHTML = '';
+        document.getElementById('emptyState').style.display = 'block';
+        return;
+      }
+
+      document.getElementById('emptyState').style.display = 'none';
+      tbody.innerHTML = appts.map(a => `
+        <tr>
+          <td><strong>Dr. ${a.doctorId?.userId?.name || '—'}</strong></td>
+          <td>${a.doctorId?.specialization || '—'}</td>
+          <td>${formatDate(a.date)}</td>
+          <td>${a.timeSlot}</td>
+          <td>${statusBadge(a.status)}</td>
+          <td style="max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${a.symptoms || '—'}</td>
+          <td>
+            ${['pending', 'confirmed'].includes(a.status)
+              ? `<button class="btn btn-danger btn-sm" onclick="cancelAppt('${a._id}')">Cancel</button>`
+              : '—'}
+          </td>
+        </tr>
+      `).join('');
+    } catch (err) {
+      tbody.innerHTML = `<tr><td colspan="7" style="color:var(--clr-danger);text-align:center;">Error: ${err.message}</td></tr>`;
+    }
+  };
+
+  const cancelAppt = async (id) => {
+    if (!confirm('Cancel this appointment?')) return;
+    try {
+      await apiFetch(`/appointments/${id}`, { method: 'DELETE' });
+      alert('Appointment cancelled successfully');
+      loadAppointments();
+    } catch (err) {
+      alert('Failed: ' + err.message);
+    }
+  };
+
+  document.getElementById('statusFilter').addEventListener('change', loadAppointments);
+  loadAppointments();
+</script>
+</body>
+</html>
